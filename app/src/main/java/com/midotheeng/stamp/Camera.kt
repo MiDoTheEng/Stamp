@@ -81,7 +81,7 @@ fun StampOverlay() {
 }
 
 @Composable
-fun CameraScreen(onCaptured: (File) -> Unit, onGallery: () -> Unit, onBack: () -> Unit) {
+fun CameraScreen(label: String, onCaptured: (File) -> Unit, onGallery: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val previewView = remember {
@@ -118,7 +118,7 @@ fun CameraScreen(onCaptured: (File) -> Unit, onGallery: () -> Unit, onBack: () -
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
         }
         Text(
-            "Fit the leaf inside the stamp",
+            "$label\nFit it inside the stamp", textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = Color.White, fontSize = 15.sp,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
         )
@@ -162,8 +162,10 @@ fun CameraScreen(onCaptured: (File) -> Unit, onGallery: () -> Unit, onBack: () -
 @Composable
 fun CropScreen(
     source: Uri,
+    label: String,
+    nextLabel: String?,
     onSaved: (Bitmap, RectF, Float, Float, Float) -> Unit,
-    onDone: () -> Unit,
+    onDone: (next: Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -229,7 +231,7 @@ fun CropScreen(
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
         }
         Text(
-            "Pinch and drag to place it",
+            "$label\nPinch and drag to place it", textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = Color.White, fontSize = 15.sp,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
         )
@@ -244,20 +246,23 @@ fun CropScreen(
                 bmp = r
                 fit(r)
             }) { Text("Rotate", color = Color.White) }
-            Button(
-                onClick = {
-                    val b = bmp ?: return@Button
-                    saving = true
-                    val frame = Perf.frame(view.width.toFloat(), view.height.toFloat())
-                    val s = scale; val x = tx; val y = ty
-                    scope.launch {
-                        withContext(Dispatchers.IO) { onSaved(b, frame, s, x, y) }
-                        File(ctx.cacheDir, "capture.jpg").delete()
-                        onDone()
-                    }
-                },
-                enabled = bmp != null && !saving,
-            ) { Text(if (saving) "Cutting…" else "Cut stamp") }
+            fun cut(next: Boolean) {
+                val b = bmp ?: return
+                saving = true
+                val frame = Perf.frame(view.width.toFloat(), view.height.toFloat())
+                val s = scale; val x = tx; val y = ty
+                scope.launch {
+                    withContext(Dispatchers.IO) { onSaved(b, frame, s, x, y) }
+                    File(ctx.cacheDir, "capture.jpg").delete()
+                    onDone(next)
+                }
+            }
+            if (nextLabel != null) {
+                TextButton({ cut(false) }, enabled = bmp != null && !saving) { Text("Cut & done", color = Color.White) }
+                Button({ cut(true) }, enabled = bmp != null && !saving) { Text(if (saving) "Cutting…" else nextLabel) }
+            } else {
+                Button({ cut(false) }, enabled = bmp != null && !saving) { Text(if (saving) "Cutting…" else "Cut stamp") }
+            }
         }
     }
 }

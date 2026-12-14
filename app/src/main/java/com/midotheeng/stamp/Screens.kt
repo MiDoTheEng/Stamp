@@ -177,105 +177,6 @@ private fun ChapterCard(
     state.rev
 }
 
-/* ---------------- Notebook page grid ---------------- */
-
-@Composable
-fun NotebookScreen(
-    state: AppState, ch: Chapter, grid: LazyGridState,
-    back: () -> Unit, camera: (Int) -> Unit, gallery: (Int) -> Unit,
-) {
-    state.rev
-    val ctx = LocalContext.current
-    val first = state.book.firstNumber(ch)
-    var chosen by remember { mutableStateOf<Int?>(null) }
-    var editWord by remember { mutableStateOf<Int?>(null) }
-    var printing by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink) }
-            Column(Modifier.weight(1f)) {
-                Text(ch.name, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                Text("${ch.stamps.size} of ${ch.words.size} collected", fontSize = 12.sp, color = Soft)
-            }
-            TextButton({ printing = true }) { Text("PDF") }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            state = grid,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(ch.words.size, key = { it }) { slot ->
-                Slot(
-                    number = first + slot,
-                    word = ch.words[slot],
-                    file = if (ch.stamps.containsKey(slot)) Store.stampFile(ctx, ch.id, slot) else null,
-                    version = ch.stamps[slot] ?: 0L,
-                    onClick = { chosen = slot },
-                )
-            }
-            item(span = { GridItemSpan(3) }) {
-                OutlinedButton(
-                    { state.addFrames(ch) },
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                ) { Text("+ 12 more frames") }
-            }
-        }
-    }
-
-    chosen?.let { slot ->
-        val has = ch.stamps.containsKey(slot)
-        AlertDialog(
-            onDismissRequest = { chosen = null },
-            title = { Text("#${first + slot} · ${ch.words[slot]}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ chosen = null; camera(slot) }, Modifier.fillMaxWidth()) {
-                        Text(if (has) "Retake with camera" else "Take a photo")
-                    }
-                    Button(
-                        { chosen = null; gallery(slot) }, Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Leaf),
-                    ) { Text("Choose from gallery") }
-                    OutlinedButton({ chosen = null; editWord = slot }, Modifier.fillMaxWidth()) { Text("Change the word") }
-                    if (has) OutlinedButton({ chosen = null; state.removeStamp(ch, slot) }, Modifier.fillMaxWidth()) {
-                        Text("Remove stamp", color = Leaf)
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton({ chosen = null }) { Text("Close") } },
-        )
-    }
-    editWord?.let { slot ->
-        NameDialog("Word for #${first + slot}", ch.words[slot], { editWord = null }) {
-            if (it.isNotBlank()) { ch.words[slot] = it.trim(); state.changed() }
-        }
-    }
-    if (printing) PrintDialog(state, ch) { printing = false }
-}
-
-@Composable
-private fun Slot(number: Int, word: String, file: File?, version: Long, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
-        Text(
-            number.toString(), color = Ink, fontSize = 14.sp,
-            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End,
-        )
-        Box(Modifier.fillMaxWidth().aspectRatio(ASPECT)) {
-            if (file != null) StampImage(file, version) else EmptyFrame(Modifier.fillMaxSize())
-        }
-        Text(
-            word, color = Soft, fontSize = 12.sp, fontStyle = FontStyle.Italic, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp),
-        )
-    }
-}
-
 @Composable
 fun StampImage(file: File, version: Long) {
     val img by produceState<ImageBitmap?>(Thumbs.cache.get("${file.path}#$version"), file.path, version) {
@@ -286,10 +187,10 @@ fun StampImage(file: File, version: Long) {
 
 /** The dotted outline like the paper notebook. */
 @Composable
-fun EmptyFrame(modifier: Modifier) {
+fun EmptyFrame(modifier: Modifier, stepDp: Float = 6f) {
     Box(modifier.drawBehind {
-        val step = 6.dp.toPx()
-        val r = 1.1.dp.toPx()
+        val step = stepDp.dp.toPx()
+        val r = (stepDp * 0.18f).dp.toPx()
         val c = Color(0xFF9A9A9A)
         val nx = (size.width / step).roundToInt().coerceAtLeast(2)
         val ny = (size.height / step).roundToInt().coerceAtLeast(2)

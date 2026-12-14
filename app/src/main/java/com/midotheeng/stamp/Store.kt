@@ -62,6 +62,15 @@ class AppState(private val ctx: Context) {
         changed()
     }
 
+    /** First empty frame; adds 12 more frames if the chapter is full. */
+    fun nextEmpty(ch: Chapter): Int {
+        val free = (0 until ch.words.size).firstOrNull { !ch.stamps.containsKey(it) }
+        if (free != null) return free
+        val at = ch.words.size
+        addFrames(ch)
+        return at
+    }
+
     fun deleteChapter(ch: Chapter) {
         File(ctx.filesDir, "stamps/${ch.id}").deleteRecursively()
         book.chapters.remove(ch)

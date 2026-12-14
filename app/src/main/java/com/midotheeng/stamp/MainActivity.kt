@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +42,12 @@ val Leaf = Color(0xFFD9662B)
 sealed interface Screen {
     data object Home : Screen
     data class Notebook(val chapterId: String) : Screen
-    data class Camera(val chapterId: String, val slot: Int) : Screen
-    data class Crop(val chapterId: String, val slot: Int, val source: Uri) : Screen
+    /** rapid = came from the start page: after cutting, go straight to the next stamp */
+    data class Camera(val chapterId: String, val slot: Int, val rapid: Boolean = false) : Screen
+    data class Crop(
+        val chapterId: String, val slot: Int, val source: Uri,
+        val rapid: Boolean = false, val fromCamera: Boolean = false, val queue: List<Uri> = emptyList(),
+    ) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -64,31 +70,47 @@ class MainActivity : ComponentActivity() {
 fun App(state: AppState) {
     val ctx = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    // Scroll positions survive going to the camera and back.
+    // Where you were survives going to the camera and back.
     val homeList = remember { LazyListState() }
-    val grids = remember { mutableMapOf<String, LazyGridState>() }
-    var pending by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val spreads = remember { mutableMapOf<String, MutableIntState>() }
+    var pending by remember { mutableStateOf<Triple<String, Int, Boolean>?>(null) }
+
+    fun label(chId: String, slot: Int): String {
+        val ch = state.chapter(chId) ?: return ""
+        return "#${state.book.firstNumber(ch) + slot} · ${ch.words.getOrElse(slot) { "" }}"
+    }
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val t = pending
         if (uri != null && t != null) screen = Screen.Crop(t.first, t.second, uri)
     }
+    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
+        val t = pending
+        val ch = t?.let { state.chapter(it.first) }
+        if (uris.isNotEmpty() && ch != null)
+            screen = Screen.Crop(ch.id, state.nextEmpty(ch), uris.first(), rapid = true, queue = uris.drop(1))
+    }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val t = pending
-        if (ok && t != null) screen = Screen.Camera(t.first, t.second)
+        if (ok && t != null) screen = Screen.Camera(t.first, t.second, t.third)
         else if (!ok) Toast.makeText(ctx, "Camera permission is needed to take the photo", Toast.LENGTH_SHORT).show()
     }
 
     fun openGallery(chId: String, slot: Int) {
-        pending = chId to slot
+        pending = Triple(chId, slot, false)
         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    fun openCamera(chId: String, slot: Int) {
-        pending = chId to slot
+    fun openCamera(chId: String, slot: Int, rapid: Boolean = false) {
+        pending = Triple(chId, slot, rapid)
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-            screen = Screen.Camera(chId, slot)
+            screen = Screen.Camera(chId, slot, rapid)
         else askCamera.launch(Manifest.permission.CAMERA)
+    }
+
+    fun quickGallery(chId: String) {
+        pending = Triple(chId, 0, true)
+        pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     val dark = screen is Screen.Camera || screen is Screen.Crop
@@ -110,12 +132,14 @@ fun App(state: AppState) {
                     LaunchedEffect(Unit) { screen = Screen.Home }
                 } else {
                     BackHandler { screen = Screen.Home }
-                    NotebookScreen(
+                    BookScreen(
                         state, ch,
-                        grid = grids.getOrPut(ch.id) { LazyGridState() },
+                        spreadState = spreads.getOrPut(ch.id) { mutableIntStateOf(0) },
                         back = { screen = Screen.Home },
                         camera = { openCamera(ch.id, it) },
                         gallery = { openGallery(ch.id, it) },
+                        quickCamera = { openCamera(ch.id, state.nextEmpty(ch), rapid = true) },
+                        quickGallery = { quickGallery(ch.id) },
                     )
                 }
             }
@@ -123,7 +147,10 @@ fun App(state: AppState) {
             is Screen.Camera -> {
                 BackHandler { screen = Screen.Notebook(s.chapterId) }
                 CameraScreen(
-                    onCaptured = { f -> screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f)) },
+                    label = label(s.chapterId, s.slot),
+                    onCaptured = { f ->
+                        screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f), rapid = s.rapid, fromCamera = true)
+                    },
                     onGallery = { openGallery(s.chapterId, s.slot) },
                     onBack = { screen = Screen.Notebook(s.chapterId) },
                 )
@@ -131,18 +158,36 @@ fun App(state: AppState) {
 
             is Screen.Crop -> {
                 BackHandler { screen = Screen.Notebook(s.chapterId) }
-                CropScreen(
-                    source = s.source,
-                    onSaved = { bmp, frame, scale, tx, ty ->
-                        val ch = state.chapter(s.chapterId)
-                        if (ch != null) {
-                            Images.cutStamp(bmp, frame, scale, tx, ty, Store.stampFile(ctx, ch.id, s.slot))
-                            state.stampSaved(ch, s.slot)
-                        }
-                    },
-                    onDone = { screen = Screen.Notebook(s.chapterId) },
-                    onBack = { screen = Screen.Notebook(s.chapterId) },
-                )
+                val nextLabel = when {
+                    s.queue.isNotEmpty() -> "Cut & next (${s.queue.size} left)"
+                    s.rapid && s.fromCamera -> "Cut & next photo"
+                    else -> null
+                }
+                key(s) {
+                    CropScreen(
+                        source = s.source,
+                        label = label(s.chapterId, s.slot),
+                        nextLabel = nextLabel,
+                        onSaved = { bmp, frame, scale, tx, ty ->
+                            val ch = state.chapter(s.chapterId)
+                            if (ch != null) {
+                                Images.cutStamp(bmp, frame, scale, tx, ty, Store.stampFile(ctx, ch.id, s.slot))
+                                state.stampSaved(ch, s.slot)
+                            }
+                        },
+                        onDone = { next ->
+                            val ch = state.chapter(s.chapterId)
+                            screen = when {
+                                ch == null || !next -> Screen.Notebook(s.chapterId)
+                                s.queue.isNotEmpty() -> Screen.Crop(
+                                    ch.id, state.nextEmpty(ch), s.queue.first(), rapid = true, queue = s.queue.drop(1),
+                                )
+                                else -> Screen.Camera(ch.id, state.nextEmpty(ch), rapid = true)
+                            }
+                        },
+                        onBack = { screen = Screen.Notebook(s.chapterId) },
+                    )
+                }
             }
         }
     }
