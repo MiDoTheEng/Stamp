@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -236,12 +238,12 @@ private fun StampViewer(file: java.io.File, version: Long, title: String, close:
                 .fillMaxSize()
                 .background(Color(0xF2141018))
                 .pointerInput(Unit) {
-                    androidx.compose.foundation.gestures.detectTransformGestures { _, p, z, _ ->
+                    detectTransformGestures { _, p, z, _ ->
                         zoom = (zoom * z).coerceIn(1f, 5f)
                         pan = if (zoom == 1f) androidx.compose.ui.geometry.Offset.Zero else pan + p
                     }
                 }
-                .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { close() } },
+                .pointerInput(Unit) { detectTapGestures { close() } },
             contentAlignment = Alignment.Center,
         ) {
             img?.let {
