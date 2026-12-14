@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -70,10 +71,10 @@ const val PER_PAGE = 6          // 2 x 3 stamps on every paper page
 private val PaperPage = Color(0xFFFBF8F1)
 private val Board = Color(0xFF6B5A8E)   // the hard cover peeking out around the pages
 
-/** Page 0 is the start page, then the stamp pages, then a last page to add more. Always even. */
+/** Stamp pages start on the left page, then a last page to add more. Always even. */
 fun pageCount(ch: Chapter): Int {
     val content = (ch.words.size + PER_PAGE - 1) / PER_PAGE
-    var n = 1 + content + 1
+    var n = content + 1
     if (n % 2 == 1) n++
     return n
 }
@@ -86,8 +87,6 @@ fun BookScreen(
     back: () -> Unit,
     camera: (Int) -> Unit,
     gallery: (Int) -> Unit,
-    quickCamera: () -> Unit,
-    quickGallery: () -> Unit,
 ) {
     state.rev
     val first = state.book.firstNumber(ch)
@@ -200,7 +199,6 @@ fun BookScreen(
                             if (m != null) { state.moveStamp(ch, m, slot); moving = null } else chosen = slot
                         },
                         onLongSlot = { slot -> if (ch.stamps.containsKey(slot)) moving = slot },
-                        quickCamera = quickCamera, quickGallery = quickGallery,
                     )
                 }
                 val p = progress.value
@@ -294,7 +292,7 @@ fun BookScreen(
 private fun PaperPage(
     state: AppState, ch: Chapter, idx: Int, left: Boolean, pages: Int, first: Int,
     rev: Int, moving: Int?,
-    onSlot: (Int) -> Unit, onLongSlot: (Int) -> Unit, quickCamera: () -> Unit, quickGallery: () -> Unit,
+    onSlot: (Int) -> Unit, onLongSlot: (Int) -> Unit,
 ) {
     rev // a change anywhere in the book redraws the page (new words, moved stamps)
     val ctx = LocalContext.current
@@ -320,13 +318,14 @@ private fun PaperPage(
         }
         val contentPages = (ch.words.size + PER_PAGE - 1) / PER_PAGE
         when {
-            idx == 0 -> StartPage(state, ch, rev, quickCamera, quickGallery)
-            idx in 1..contentPages -> {
-                val start = (idx - 1) * PER_PAGE
+            idx < contentPages -> {
+                val start = idx * PER_PAGE
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp)) {
                     val gap = 8.dp
                     val rowH = maxHeight / 3
-                    val fw = min((maxWidth - gap) / 2, (rowH - 30.dp) * ASPECT)
+                    // room for the number above and the word below, whatever the phone's font size
+                    val labels = with(LocalDensity.current) { (11.sp.toDp() + 9.sp.toDp()) * 1.45f + 6.dp }
+                    val fw = min((maxWidth - gap) / 2, (rowH - labels) * ASPECT)
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                         for (r in 0 until 3) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -357,42 +356,13 @@ private fun PaperPage(
                 }
             }
         }
-        if (idx > 0) Text(
-            idx.toString(), color = Soft, fontSize = 10.sp,
+        Text(
+            (idx + 1).toString(), color = Soft, fontSize = 10.sp,
             modifier = Modifier
                 .align(if (left) Alignment.BottomStart else Alignment.BottomEnd)
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         )
     }
-}
-
-@Composable
-private fun StartPage(state: AppState, ch: Chapter, rev: Int, quickCamera: () -> Unit, quickGallery: () -> Unit) {
-    rev
-    Column(
-        Modifier.fillMaxSize().padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(ch.name, fontFamily = FontFamily.Serif, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            color = Ink, textAlign = TextAlign.Center)
-        Text("${ch.stamps.size} stamps", color = Soft, fontSize = 12.sp)
-        Spacer(Modifier.height(6.dp))
-        EmptyFrame(Modifier.size(54.dp, 60.dp), stepDp = 5f)
-        Spacer(Modifier.height(18.dp))
-        Button(quickCamera, Modifier.fillMaxWidth()) { Text("Take photo", fontSize = 13.sp) }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            quickGallery, Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Leaf),
-        ) { Text("From gallery", fontSize = 13.sp) }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Goes into the next empty frame. Pick many photos to add them all.",
-            color = Soft, fontSize = 10.sp, textAlign = TextAlign.Center, lineHeight = 13.sp,
-        )
-    }
-    state.rev
 }
 
 @OptIn(ExperimentalFoundationApi::class)

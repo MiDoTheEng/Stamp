@@ -72,7 +72,10 @@ import kotlin.math.roundToInt
 /* ---------------- Home: the book and its chapters ---------------- */
 
 @Composable
-fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
+fun HomeScreen(
+    state: AppState, list: LazyListState, open: (Chapter) -> Unit,
+    quickCamera: (Chapter) -> Unit, quickGallery: (Chapter) -> Unit,
+) {
     state.rev // redraw on changes
     val book = state.book
     var naming by remember { mutableStateOf<Chapter?>(null) }   // rename target
@@ -80,6 +83,9 @@ fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
     var renameBook by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Chapter?>(null) }
     var printing by remember { mutableStateOf(false) }
+    var targetId by remember { mutableStateOf<String?>(null) }
+    var pickTarget by remember { mutableStateOf(false) }
+    val target = book.chapters.firstOrNull { it.id == targetId } ?: book.chapters.lastOrNull()
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -106,6 +112,46 @@ fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
                 }
             }
         }
+        item {
+            // Quick add: straight from the first page of the app
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .padding(16.dp),
+            ) {
+                Text("Add stamps", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Box {
+                    TextButton({ pickTarget = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("into: ${target?.name ?: "new chapter"}  ▾", fontSize = 14.sp)
+                    }
+                    DropdownMenu(pickTarget, { pickTarget = false }) {
+                        book.chapters.forEach { c ->
+                            DropdownMenuItem({ Text(c.name) }, { targetId = c.id; pickTarget = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        { quickCamera(target ?: state.addChapter("")) },
+                        Modifier.weight(1f).height(52.dp),
+                    ) { Text("Take photo", fontSize = 15.sp) }
+                    Button(
+                        { quickGallery(target ?: state.addChapter("")) },
+                        Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Leaf),
+                    ) { Text("From gallery", fontSize = 15.sp) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Each one goes into the next empty frame. Pick many photos to add them all.",
+                    fontSize = 12.sp, color = Soft,
+                )
+            }
+        }
+        item { Text("Chapters", fontSize = 13.sp, color = Soft, modifier = Modifier.padding(top = 6.dp)) }
         items(book.chapters, key = { it.id }) { ch ->
             ChapterCard(
                 state, ch, book.firstNumber(ch), state.rev,

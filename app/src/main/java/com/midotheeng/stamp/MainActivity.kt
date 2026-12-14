@@ -43,10 +43,11 @@ sealed interface Screen {
     data object Home : Screen
     data class Notebook(val chapterId: String) : Screen
     /** rapid = came from the start page: after cutting, go straight to the next stamp */
-    data class Camera(val chapterId: String, val slot: Int, val rapid: Boolean = false) : Screen
+    data class Camera(val chapterId: String, val slot: Int, val rapid: Boolean = false, val fromHome: Boolean = false) : Screen
     data class Crop(
         val chapterId: String, val slot: Int, val source: Uri,
         val rapid: Boolean = false, val fromCamera: Boolean = false, val queue: List<Uri> = emptyList(),
+        val fromHome: Boolean = false,
     ) : Screen
 }
 
@@ -74,6 +75,7 @@ fun App(state: AppState) {
     val homeList = remember { LazyListState() }
     val spreads = remember { mutableMapOf<String, MutableIntState>() }
     var pending by remember { mutableStateOf<Triple<String, Int, Boolean>?>(null) }
+    var pendingHome by remember { mutableStateOf(false) }
 
     fun label(chId: String, slot: Int): String {
         val ch = state.chapter(chId) ?: return ""
@@ -88,28 +90,31 @@ fun App(state: AppState) {
         val t = pending
         val ch = t?.let { state.chapter(it.first) }
         if (uris.isNotEmpty() && ch != null)
-            screen = Screen.Crop(ch.id, state.nextEmpty(ch), uris.first(), rapid = true, queue = uris.drop(1))
+            screen = Screen.Crop(ch.id, state.nextEmpty(ch), uris.first(), rapid = true, queue = uris.drop(1), fromHome = pendingHome)
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val t = pending
-        if (ok && t != null) screen = Screen.Camera(t.first, t.second, t.third)
+        if (ok && t != null) screen = Screen.Camera(t.first, t.second, t.third, pendingHome)
         else if (!ok) Toast.makeText(ctx, "Camera permission is needed to take the photo", Toast.LENGTH_SHORT).show()
     }
 
     fun openGallery(chId: String, slot: Int) {
         pending = Triple(chId, slot, false)
+        pendingHome = false
         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    fun openCamera(chId: String, slot: Int, rapid: Boolean = false) {
+    fun openCamera(chId: String, slot: Int, rapid: Boolean = false, fromHome: Boolean = false) {
         pending = Triple(chId, slot, rapid)
+        pendingHome = fromHome
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-            screen = Screen.Camera(chId, slot, rapid)
+            screen = Screen.Camera(chId, slot, rapid, fromHome)
         else askCamera.launch(Manifest.permission.CAMERA)
     }
 
-    fun quickGallery(chId: String) {
+    fun quickGallery(chId: String, fromHome: Boolean = false) {
         pending = Triple(chId, 0, true)
+        pendingHome = fromHome
         pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
@@ -124,6 +129,8 @@ fun App(state: AppState) {
             Screen.Home -> HomeScreen(
                 state, homeList,
                 open = { screen = Screen.Notebook(it.id) },
+                quickCamera = { ch -> openCamera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = true) },
+                quickGallery = { ch -> quickGallery(ch.id, fromHome = true) },
             )
 
             is Screen.Notebook -> {
@@ -138,26 +145,27 @@ fun App(state: AppState) {
                         back = { screen = Screen.Home },
                         camera = { openCamera(ch.id, it) },
                         gallery = { openGallery(ch.id, it) },
-                        quickCamera = { openCamera(ch.id, state.nextEmpty(ch), rapid = true) },
-                        quickGallery = { quickGallery(ch.id) },
                     )
                 }
             }
 
             is Screen.Camera -> {
-                BackHandler { screen = Screen.Notebook(s.chapterId) }
+                val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
+                BackHandler { screen = exit }
                 CameraScreen(
                     label = label(s.chapterId, s.slot),
                     onCaptured = { f ->
-                        screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f), rapid = s.rapid, fromCamera = true)
+                        screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f), rapid = s.rapid,
+                            fromCamera = true, fromHome = s.fromHome)
                     },
                     onGallery = { openGallery(s.chapterId, s.slot) },
-                    onBack = { screen = Screen.Notebook(s.chapterId) },
+                    onBack = { screen = exit },
                 )
             }
 
             is Screen.Crop -> {
-                BackHandler { screen = Screen.Notebook(s.chapterId) }
+                val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
+                BackHandler { screen = exit }
                 val nextLabel = when {
                     s.queue.isNotEmpty() -> "Cut & next (${s.queue.size} left)"
                     s.rapid && s.fromCamera -> "Cut & next photo"
@@ -178,14 +186,15 @@ fun App(state: AppState) {
                         onDone = { next ->
                             val ch = state.chapter(s.chapterId)
                             screen = when {
-                                ch == null || !next -> Screen.Notebook(s.chapterId)
+                                ch == null || !next -> exit
                                 s.queue.isNotEmpty() -> Screen.Crop(
                                     ch.id, state.nextEmpty(ch), s.queue.first(), rapid = true, queue = s.queue.drop(1),
+                                    fromHome = s.fromHome,
                                 )
-                                else -> Screen.Camera(ch.id, state.nextEmpty(ch), rapid = true)
+                                else -> Screen.Camera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = s.fromHome)
                             }
                         },
-                        onBack = { screen = Screen.Notebook(s.chapterId) },
+                        onBack = { screen = exit },
                     )
                 }
             }
