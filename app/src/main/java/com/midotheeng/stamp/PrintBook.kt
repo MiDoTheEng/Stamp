@@ -50,7 +50,7 @@ object PrintBook {
             c.drawColor(Color.parseColor("#F7F4EE"))
             val f = RectF(PW / 2f - 40 * MM, 150f, PW / 2f + 40 * MM, 150f + 90 * MM)
             val first = book.chapters.firstNotNullOfOrNull { ch ->
-                ch.stamps.keys.minOrNull()?.let { Store.stampFile(ctx, ch.id, it) }
+                ch.stamps.keys.minOrNull()?.let { Store.stampFile(ctx, ch, it) }
             }
             val b = first?.let { Images.decodeFile(it, 1) }
             if (b != null) { c.drawBitmap(b, null, f, img); b.recycle() } else dotted(c, f, 4 * MM, 0.8f * MM)
@@ -87,7 +87,7 @@ object PrintBook {
                     val fy = top + row * cellH + 8 * MM
                     val f = RectF(cx - FW / 2, fy, cx + FW / 2, fy + FH)
                     val bmp = if (ch.stamps.containsKey(slot))
-                        Images.decodeFile(Store.stampFile(ctx, ch.id, slot), 2) else null
+                        Images.decodeFile(Store.stampFile(ctx, ch, slot), 2) else null
                     if (bmp != null) { c.drawBitmap(bmp, null, f, img); bmp.recycle() }
                     else dotted(c, f, 3.2f * MM, 0.55f * MM)
                     ink.textAlign = Paint.Align.RIGHT; ink.textSize = 13f; ink.typeface = Typeface.DEFAULT

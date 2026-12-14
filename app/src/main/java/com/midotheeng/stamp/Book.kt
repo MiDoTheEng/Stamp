@@ -212,14 +212,14 @@ fun BookScreen(
     }
     editWord?.let { slot ->
         NameDialog("Word for #${first + slot}", ch.words[slot], { editWord = null }) {
-            if (it.isNotBlank()) { ch.words[slot] = it.trim(); state.changed() }
+            state.setWord(ch, slot, it)
         }
     }
     if (printing) PrintDialog(state, ch) { printing = false }
     viewing?.let { slot ->
         StampViewer(
-            file = Store.stampFile(LocalContext.current, ch.id, slot),
-            version = ch.stamps[slot] ?: 0L,
+            file = Store.stampFile(LocalContext.current, ch, slot),
+            version = ch.version(slot),
             title = "#${first + slot} · ${ch.words[slot]}",
         ) { viewing = null }
     }
@@ -328,8 +328,8 @@ private fun PaperPage(
                                         fw = fw,
                                         number = first + slot,
                                         word = ch.words[slot],
-                                        file = if (ch.stamps.containsKey(slot)) Store.stampFile(ctx, ch.id, slot) else null,
-                                        version = ch.stamps[slot] ?: 0L,
+                                        file = if (ch.stamps.containsKey(slot)) Store.stampFile(ctx, ch, slot) else null,
+                                        version = ch.version(slot),
                                         selected = moving == slot,
                                         onClick = { onSlot(slot) },
                                         onLongClick = { onLongSlot(slot) },

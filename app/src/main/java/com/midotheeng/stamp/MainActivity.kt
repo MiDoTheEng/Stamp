@@ -52,23 +52,28 @@ sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    // Sync only while the app is in use: when it comes up and when you leave it.
+    override fun onStart() { super.onStart(); Holder.sync(this).now() }
+    override fun onStop() { super.onStop(); Holder.sync(this).now() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val state = AppState(applicationContext)
+        val state = Holder.state(this)
+        val sync = Holder.sync(this)
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
                     primary = Lilac, secondary = Leaf, background = Paper,
                     surface = Paper, onSurface = Ink, onBackground = Ink,
                 )
-            ) { App(state) }
+            ) { App(state, sync) }
         }
     }
 }
 
 @Composable
-fun App(state: AppState) {
+fun App(state: AppState, sync: Sync) {
     val ctx = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     // Where you were survives going to the camera and back.
@@ -127,7 +132,7 @@ fun App(state: AppState) {
     ) {
         when (val s = screen) {
             Screen.Home -> HomeScreen(
-                state, homeList,
+                state, sync, homeList,
                 open = { screen = Screen.Notebook(it.id) },
                 quickCamera = { ch -> openCamera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = true) },
                 quickGallery = { ch -> quickGallery(ch.id, fromHome = true) },
@@ -179,8 +184,11 @@ fun App(state: AppState) {
                         onSaved = { bmp, frame, scale, tx, ty ->
                             val ch = state.chapter(s.chapterId)
                             if (ch != null) {
-                                Images.cutStamp(bmp, frame, scale, tx, ty, Store.stampFile(ctx, ch.id, s.slot))
-                                state.stampSaved(ch, s.slot)
+                                val id = Store.newId()
+                                Images.cutStamp(bmp, frame, scale, tx, ty, Store.blob(ctx, id))
+                                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main) {
+                                    state.stampSaved(ch, s.slot, id)
+                                }
                             }
                         },
                         onDone = { next ->

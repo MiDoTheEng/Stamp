@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -73,7 +75,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
-    state: AppState, list: LazyListState, open: (Chapter) -> Unit,
+    state: AppState, sync: Sync, list: LazyListState, open: (Chapter) -> Unit,
     quickCamera: (Chapter) -> Unit, quickGallery: (Chapter) -> Unit,
 ) {
     state.rev // redraw on changes
@@ -83,6 +85,7 @@ fun HomeScreen(
     var renameBook by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Chapter?>(null) }
     var printing by remember { mutableStateOf(false) }
+    var setupSync by remember { mutableStateOf(false) }
     var targetId by remember { mutableStateOf<String?>(null) }
     var pickTarget by remember { mutableStateOf(false) }
     val target = book.chapters.firstOrNull { it.id == targetId } ?: book.chapters.lastOrNull()
@@ -103,6 +106,27 @@ fun HomeScreen(
                     "${book.totalStamps()} stamps · ${book.chapters.size} chapters",
                     color = Soft, fontSize = 14.sp,
                 )
+                // cloud sync status; tap to sync now or set it up
+                Row(
+                    Modifier
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (sync.ok) Color(0xFFECE6F7) else Color(0xFFFBE3D8))
+                        .clickable { if (sync.configured) sync.now() else setupSync = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sync.busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                    else Text("☁", fontSize = 13.sp, color = if (sync.ok) Lilac else Leaf)
+                    Text(
+                        "  " + if (sync.configured) sync.status else "Set up sync between your devices",
+                        fontSize = 13.sp, color = Ink,
+                    )
+                    if (sync.configured) Text(
+                        "   ⚙", fontSize = 13.sp, color = Soft,
+                        modifier = Modifier.clickable { setupSync = true },
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = { printing = true }) { Text("Book PDF") }
@@ -163,13 +187,13 @@ fun HomeScreen(
     }
 
     if (renameBook) NameDialog("Book title", book.title, { renameBook = false }) {
-        book.title = it.ifBlank { "My Stamp Book" }; state.changed()
+        state.setTitle(it)
     }
     if (newChapter) NameDialog("New chapter", "", { newChapter = false }) {
         val ch = state.addChapter(it); open(ch)
     }
     naming?.let { ch ->
-        NameDialog("Rename chapter", ch.name, { naming = null }) { ch.name = it.ifBlank { ch.name }; state.changed() }
+        NameDialog("Rename chapter", ch.name, { naming = null }) { state.rename(ch, it) }
     }
     deleting?.let { ch ->
         AlertDialog(
@@ -181,6 +205,63 @@ fun HomeScreen(
         )
     }
     if (printing) PrintDialog(state, null) { printing = false }
+    if (setupSync) SyncDialog(sync) { setupSync = false }
+}
+
+@Composable
+fun SyncDialog(sync: Sync, dismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var repo by remember { mutableStateOf(sync.repo) }
+    var token by remember { mutableStateOf(sync.token) }
+    var checking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!checking) dismiss() },
+        title = { Text("Sync with GitHub") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Do this once, then paste the same two things on your other device:\n\n" +
+                        "1. On GitHub make a new repository named stamp-book and set it to Private.\n" +
+                        "2. Settings → Developer settings → Personal access tokens → Fine-grained tokens → " +
+                        "Generate new token. Repository access: Only select repositories → stamp-book. " +
+                        "Permissions → Repository → Contents: Read and write. Set expiration to the longest.\n" +
+                        "3. Copy the token and paste it here.",
+                    fontSize = 13.sp, color = Soft, lineHeight = 18.sp,
+                )
+                OutlinedTextField(repo, { repo = it }, label = { Text("Repository") }, singleLine = true)
+                OutlinedTextField(
+                    token, { token = it }, label = { Text("Token") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+                error?.let { Text(it, color = Leaf, fontSize = 13.sp) }
+                if (checking) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp)); Text("  Checking…")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                checking = true; error = null
+                sync.repo = repo; sync.token = token
+                scope.launch {
+                    val problem = sync.test()
+                    checking = false
+                    if (problem != null) error = problem
+                    else { dismiss(); sync.now() }
+                }
+            }, enabled = !checking && token.isNotBlank() && repo.contains("/")) { Text("Save & sync") }
+        },
+        dismissButton = {
+            Row {
+                if (sync.configured) TextButton({ sync.turnOff(); dismiss() }) { Text("Turn off", color = Leaf) }
+                TextButton({ dismiss() }, enabled = !checking) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable
@@ -202,7 +283,7 @@ private fun ChapterCard(
     ) {
         Box(Modifier.width(54.dp).aspectRatio(ASPECT)) {
             if (coverSlot != null) {
-                StampImage(Store.stampFile(ctx, ch.id, coverSlot), ch.stamps[coverSlot] ?: 0L)
+                StampImage(Store.stampFile(ctx, ch, coverSlot), ch.version(coverSlot))
             } else EmptyFrame(Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -225,7 +306,7 @@ private fun ChapterCard(
 
 @Composable
 fun StampImage(file: File, version: Long) {
-    val img by produceState<ImageBitmap?>(Thumbs.cache.get("${file.path}#$version"), file.path, version) {
+    val img by produceState<ImageBitmap?>(Thumbs.cache.get("${file.path}#$version"), file.path, version, file.exists()) {
         value = withContext(Dispatchers.IO) { Thumbs.get(file, version) }
     }
     img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
