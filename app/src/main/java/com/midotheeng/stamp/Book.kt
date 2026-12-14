@@ -74,9 +74,7 @@ private val Board = Color(0xFF6B5A8E)   // the hard cover peeking out around the
 /** Stamp pages start on the left page, then a last page to add more. Always even. */
 fun pageCount(ch: Chapter): Int {
     val content = (ch.words.size + PER_PAGE - 1) / PER_PAGE
-    var n = content + 1
-    if (n % 2 == 1) n++
-    return n
+    return content + 1
 }
 
 @Composable
@@ -91,7 +89,7 @@ fun BookScreen(
     state.rev
     val first = state.book.firstNumber(ch)
     val pages = pageCount(ch)
-    val spreads = pages / 2
+    val spreads = pages            // one page on screen at a time
     if (spreadState.intValue > spreads - 1) spreadState.intValue = spreads - 1
     val spread = spreadState.intValue
 
@@ -146,19 +144,19 @@ fun BookScreen(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val bookW = maxWidth
-            val pageW = bookW / 2
-            val pageH = min(maxHeight, pageW * 2.05f)
+            val bookW = min(maxWidth, maxHeight / 1.42f)
+            val pageW = bookW
+            val pageH = min(maxHeight, bookW * 1.42f)
             var drag by remember { mutableFloatStateOf(0f) }
-            val dragSpan = with(androidx.compose.ui.platform.LocalDensity.current) { pageW.toPx() * 1.6f }
+            val dragSpan = with(androidx.compose.ui.platform.LocalDensity.current) { pageW.toPx() * 0.9f }
 
             Box(
                 Modifier
                     .width(bookW)
                     .height(pageH)
-                    .shadow(8.dp, RoundedCornerShape(6.dp))
-                    .background(Board, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 3.dp, vertical = 4.dp)
+                    .shadow(8.dp, RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
+                    .background(Board, RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
+                    .padding(start = 7.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                     .pointerInput(spread, spreads) {
                         detectHorizontalDragGestures(
                             onDragStart = { drag = 0f },
@@ -190,10 +188,9 @@ fun BookScreen(
                         )
                     }
             ) {
-                val innerW = pageW - 3.dp
-                val page: @Composable (Int, Boolean) -> Unit = { idx, left ->
+                val page: @Composable (Int) -> Unit = { idx ->
                     PaperPage(
-                        state, ch, idx, left, pages, first, rev, moving,
+                        state, ch, idx, false, pages, first, rev, moving,
                         onSlot = { slot ->
                             val m = moving
                             if (m != null) { state.moveStamp(ch, m, slot); moving = null } else chosen = slot
@@ -202,39 +199,25 @@ fun BookScreen(
                     )
                 }
                 val p = progress.value
-                val leftIdx = if (dir == -1) 2 * (spread - 1) else 2 * spread
-                val rightIdx = if (dir == 1) 2 * (spread + 1) + 1 else 2 * spread + 1
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(innerW).fillMaxHeight()) { page(leftIdx, true) }
-                    Box(Modifier.width(innerW).fillMaxHeight()) { page(rightIdx, false) }
-                }
-                // The sheet being turned, hinged on the spine.
-                if (dir != 0) {
-                    val forward = dir == 1
-                    val firstHalf = p < 0.5f
-                    val onRight = if (forward) firstHalf else !firstHalf
-                    val idx = when {
-                        forward && firstHalf -> 2 * spread + 1
-                        forward -> 2 * (spread + 1)
-                        firstHalf -> 2 * spread
-                        else -> 2 * (spread - 1) + 1
-                    }
-                    val angle = if (firstHalf) 180f * p else 180f * (1 - p)
+                // underneath: the page you will land on (forward) or the current one (back)
+                Box(Modifier.fillMaxSize()) { page(if (dir == 1) spread + 1 else spread) }
+                // the sheet turning over on the spine at the left edge
+                val sheet = when (dir) { 1 -> spread; -1 -> spread - 1; else -> -1 }
+                val angle = if (dir == 1) 92f * p else 92f * (1 - p)
+                if (sheet >= 0 && angle < 90f) {
                     Box(
                         Modifier
-                            .offset(x = if (onRight) innerW else 0.dp)
-                            .width(innerW)
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .graphicsLayer {
-                                cameraDistance = 14f * density
-                                transformOrigin = TransformOrigin(if (onRight) 0f else 1f, 0.5f)
-                                rotationY = if (onRight) -angle else angle
+                                cameraDistance = 16f * density
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                rotationY = -angle
                             }
                     ) {
-                        page(idx, !onRight)
+                        page(sheet)
                         Box(
                             Modifier.fillMaxSize()
-                                .background(Color.Black.copy(alpha = (sin(p * PI).toFloat() * 0.22f)))
+                                .background(Color.Black.copy(alpha = angle / 90f * 0.25f))
                         )
                     }
                 }
@@ -247,7 +230,7 @@ fun BookScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton({ turn(-1) }, enabled = spread > 0) { Text("‹  Back", fontSize = 16.sp) }
-            Text("${2 * spread + 1}–${2 * spread + 2} of $pages", color = Soft, fontSize = 13.sp,
+            Text("Page ${spread + 1} of $pages", color = Soft, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 12.dp))
             TextButton({ turn(1) }, enabled = spread < spreads - 1) { Text("Next  ›", fontSize = 16.sp) }
         }
