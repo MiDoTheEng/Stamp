@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -306,7 +308,12 @@ private fun PaperPage(
                     val gap = 8.dp
                     val rowH = maxHeight / ROWS
                     // room for the number above and the word below, whatever the phone's font size
-                    val labels = with(LocalDensity.current) { (10.sp.toDp() + 8.sp.toDp()) * 1.45f + 5.dp }
+                    val tm = rememberTextMeasurer()
+                    val labels = with(LocalDensity.current) {
+                        val n = tm.measure("0", TextStyle(fontSize = 10.sp)).size.height
+                        val w = tm.measure("Ag", TextStyle(fontSize = 8.sp, fontStyle = FontStyle.Italic)).size.height
+                        (n + w).toDp() + 1.dp + 6.dp
+                    }
                     val fw = min((maxWidth - gap * (COLS - 1)) / COLS, (rowH - labels) * ASPECT)
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                         for (r in 0 until ROWS) {

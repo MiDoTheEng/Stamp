@@ -247,12 +247,14 @@ fun CurlBook(st: CurlState, modifier: Modifier, page: @Composable (Int) -> Unit)
         val top = if (curl == -1) cur - 1 else cur
         val under = when (curl) { 1 -> cur + 1; -1 -> cur; else -> -1 }
         if (under >= 0) Box(Modifier.fillMaxSize()) { page(under) }
+        // While turning, the top page is cut along the fold; once settled, no layer at all.
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    if (st.curl != 0) { shape = st.flatShape(); clip = true } else clip = false
-                }
+                .then(
+                    if (curl != 0) Modifier.graphicsLayer { shape = st.flatShape(); clip = true }
+                    else Modifier
+                )
         ) { page(top) }
         if (curl != 0) Canvas(Modifier.fillMaxSize()) { st.drawCurl(this) }
     }
