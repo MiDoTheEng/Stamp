@@ -72,6 +72,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
+// Fixed label styles, measured with exactly these so the four rows always fit the page
+private val NumberStyle = TextStyle(fontSize = 10.sp, lineHeight = 12.sp)
+private val WordStyle = TextStyle(fontSize = 8.sp, lineHeight = 10.sp, fontStyle = FontStyle.Italic)
+
 const val PER_PAGE = 12         // 3 x 4 stamps on every paper page, like the printed book
 private const val COLS = 3
 private const val ROWS = 4
@@ -310,9 +314,9 @@ private fun PaperPage(
                     // room for the number above and the word below, whatever the phone's font size
                     val tm = rememberTextMeasurer()
                     val labels = with(LocalDensity.current) {
-                        val n = tm.measure("0", TextStyle(fontSize = 10.sp)).size.height
-                        val w = tm.measure("Ag", TextStyle(fontSize = 8.sp, fontStyle = FontStyle.Italic)).size.height
-                        (n + w).toDp() + 1.dp + 6.dp
+                        val n = tm.measure("0", NumberStyle).size.height
+                        val w = tm.measure("Ag", WordStyle).size.height
+                        (n + w).toDp() + 1.dp + 8.dp
                     }
                     val fw = min((maxWidth - gap * (COLS - 1)) / COLS, (rowH - labels) * ASPECT)
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -366,12 +370,12 @@ private fun MiniSlot(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .then(if (selected) Modifier.border(2.dp, Lilac, RoundedCornerShape(3.dp)) else Modifier)
     ) {
-        Text(number.toString(), color = Ink, fontSize = 10.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(),
+        Text(number.toString(), color = Ink, style = NumberStyle, maxLines = 1, modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.End)
         Box(Modifier.size(fw, fw / ASPECT)) {
             if (file != null) StampImage(file, version) else EmptyFrame(Modifier.fillMaxSize(), stepDp = 4.5f)
         }
-        Text(word, color = Soft, fontSize = 8.sp, fontStyle = FontStyle.Italic, maxLines = 1,
+        Text(word, color = Soft, style = WordStyle, fontStyle = FontStyle.Italic, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
     }
 }
