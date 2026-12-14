@@ -71,6 +71,23 @@ class AppState(private val ctx: Context) {
         return at
     }
 
+    /** Move a stamp to another frame; if that frame has one, they swap places. */
+    fun moveStamp(ch: Chapter, from: Int, to: Int) {
+        if (from == to || !ch.stamps.containsKey(from)) return
+        val a = Store.stampFile(ctx, ch.id, from)
+        val b = Store.stampFile(ctx, ch.id, to)
+        val tmp = File(a.parentFile, "move.tmp")
+        val hadB = ch.stamps.containsKey(to)
+        a.renameTo(tmp)
+        if (hadB) b.renameTo(a)
+        tmp.renameTo(b)
+        val now = System.currentTimeMillis()
+        ch.stamps.remove(from)
+        ch.stamps[to] = now
+        if (hadB) ch.stamps[from] = now + 1
+        changed()
+    }
+
     fun deleteChapter(ch: Chapter) {
         File(ctx.filesDir, "stamps/${ch.id}").deleteRecursively()
         book.chapters.remove(ch)

@@ -108,7 +108,7 @@ fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
         }
         items(book.chapters, key = { it.id }) { ch ->
             ChapterCard(
-                state, ch, book.firstNumber(ch),
+                state, ch, book.firstNumber(ch), state.rev,
                 onOpen = { open(ch) },
                 onRename = { naming = ch },
                 onDelete = { deleting = ch },
@@ -139,7 +139,7 @@ fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
 
 @Composable
 private fun ChapterCard(
-    state: AppState, ch: Chapter, firstNo: Int,
+    state: AppState, ch: Chapter, firstNo: Int, rev: Int,
     onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
 ) {
     val ctx = LocalContext.current

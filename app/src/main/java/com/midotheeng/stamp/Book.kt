@@ -2,7 +2,10 @@ package com.midotheeng.stamp
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -96,6 +99,8 @@ fun BookScreen(
     var chosen by remember { mutableStateOf<Int?>(null) }
     var editWord by remember { mutableStateOf<Int?>(null) }
     var printing by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<Int?>(null) }   // long-pressed stamp waiting for its new place
+    val rev = state.rev
 
     // Page turning: dir = 1 forward, -1 back; progress 0..1 is how far the sheet has turned.
     val progress = remember { Animatable(0f) }
@@ -126,6 +131,16 @@ fun BookScreen(
             }
             if (spread != 0) TextButton({ spreadState.intValue = 0 }) { Text("Start") }
             TextButton({ printing = true }) { Text("PDF") }
+        }
+        moving?.let { m ->
+            Row(
+                Modifier.fillMaxWidth().background(Lilac).padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Moving #${first + m} — tap its new frame (turn pages if needed)",
+                    color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton({ moving = null }) { Text("Cancel", color = Color.White) }
+            }
         }
 
         BoxWithConstraints(
@@ -179,8 +194,12 @@ fun BookScreen(
                 val innerW = pageW - 3.dp
                 val page: @Composable (Int, Boolean) -> Unit = { idx, left ->
                     PaperPage(
-                        state, ch, idx, left, pages, first, innerW,
-                        onSlot = { chosen = it },
+                        state, ch, idx, left, pages, first, rev, moving,
+                        onSlot = { slot ->
+                            val m = moving
+                            if (m != null) { state.moveStamp(ch, m, slot); moving = null } else chosen = slot
+                        },
+                        onLongSlot = { slot -> if (ch.stamps.containsKey(slot)) moving = slot },
                         quickCamera = quickCamera, quickGallery = quickGallery,
                     )
                 }
@@ -251,6 +270,9 @@ fun BookScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Leaf),
                     ) { Text("Choose from gallery") }
                     OutlinedButton({ chosen = null; editWord = slot }, Modifier.fillMaxWidth()) { Text("Change the word") }
+                    if (has) OutlinedButton({ chosen = null; moving = slot }, Modifier.fillMaxWidth()) {
+                        Text("Move to another frame")
+                    }
                     if (has) OutlinedButton({ chosen = null; state.removeStamp(ch, slot) }, Modifier.fillMaxWidth()) {
                         Text("Remove stamp", color = Leaf)
                     }
@@ -270,9 +292,11 @@ fun BookScreen(
 
 @Composable
 private fun PaperPage(
-    state: AppState, ch: Chapter, idx: Int, left: Boolean, pages: Int, first: Int, pageW: Dp,
-    onSlot: (Int) -> Unit, quickCamera: () -> Unit, quickGallery: () -> Unit,
+    state: AppState, ch: Chapter, idx: Int, left: Boolean, pages: Int, first: Int,
+    rev: Int, moving: Int?,
+    onSlot: (Int) -> Unit, onLongSlot: (Int) -> Unit, quickCamera: () -> Unit, quickGallery: () -> Unit,
 ) {
+    rev // a change anywhere in the book redraws the page (new words, moved stamps)
     val ctx = LocalContext.current
     // shade towards the spine, like paper curving into the binding
     val spine = if (left)
@@ -284,8 +308,9 @@ private fun PaperPage(
             .clip(if (left) RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)
                   else RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
             .background(PaperPage)
-            .background(spine)
     ) {
+        PassportBackground(idx)
+        Box(Modifier.fillMaxSize().background(spine))
         // stacked page edges on the outer side
         Row(Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight()) {
             repeat(3) {
@@ -295,7 +320,7 @@ private fun PaperPage(
         }
         val contentPages = (ch.words.size + PER_PAGE - 1) / PER_PAGE
         when {
-            idx == 0 -> StartPage(state, ch, quickCamera, quickGallery)
+            idx == 0 -> StartPage(state, ch, rev, quickCamera, quickGallery)
             idx in 1..contentPages -> {
                 val start = (idx - 1) * PER_PAGE
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp)) {
@@ -313,7 +338,9 @@ private fun PaperPage(
                                         word = ch.words[slot],
                                         file = if (ch.stamps.containsKey(slot)) Store.stampFile(ctx, ch.id, slot) else null,
                                         version = ch.stamps[slot] ?: 0L,
+                                        selected = moving == slot,
                                         onClick = { onSlot(slot) },
+                                        onLongClick = { onLongSlot(slot) },
                                     ) else Spacer(Modifier.width(fw))
                                 }
                             }
@@ -340,7 +367,8 @@ private fun PaperPage(
 }
 
 @Composable
-private fun StartPage(state: AppState, ch: Chapter, quickCamera: () -> Unit, quickGallery: () -> Unit) {
+private fun StartPage(state: AppState, ch: Chapter, rev: Int, quickCamera: () -> Unit, quickGallery: () -> Unit) {
+    rev
     Column(
         Modifier.fillMaxSize().padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -367,9 +395,18 @@ private fun StartPage(state: AppState, ch: Chapter, quickCamera: () -> Unit, qui
     state.rev
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MiniSlot(fw: Dp, number: Int, word: String, file: java.io.File?, version: Long, onClick: () -> Unit) {
-    Column(Modifier.width(fw).clickable(onClick = onClick)) {
+private fun MiniSlot(
+    fw: Dp, number: Int, word: String, file: java.io.File?, version: Long, selected: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .width(fw)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(if (selected) Modifier.border(2.dp, Lilac, RoundedCornerShape(3.dp)) else Modifier)
+    ) {
         Text(number.toString(), color = Ink, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.End)
         Box(Modifier.size(fw, fw / ASPECT)) {
