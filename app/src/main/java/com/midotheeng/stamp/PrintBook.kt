@@ -151,6 +151,35 @@ object PrintBook {
         }, attrs)
     }
 
+    /** Saves the PDF into Downloads/Stamp and returns its uri (null on old Android). */
+    fun saveToDownloads(ctx: Context, pdf: File, name: String): android.net.Uri? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val safe = name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifBlank { "Stamp book" }
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH-mm", java.util.Locale.US).format(java.util.Date())
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "$safe $stamp.pdf")
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/pdf")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/Stamp")
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val cr = ctx.contentResolver
+        val uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        cr.openOutputStream(uri)?.use { o -> FileInputStream(pdf).use { it.copyTo(o) } }
+        values.clear()
+        values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+        cr.update(uri, values, null, null)
+        return uri
+    }
+
+    fun open(ctx: Context, uri: android.net.Uri) {
+        try {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) { /* no PDF viewer installed */ }
+    }
+
     fun share(ctx: Context, pdf: File) {
         val uri = FileProvider.getUriForFile(ctx, "com.midotheeng.stamp.files", pdf)
         val send = Intent(Intent.ACTION_SEND).apply {

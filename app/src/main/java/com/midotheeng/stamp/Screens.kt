@@ -99,7 +99,7 @@ fun HomeScreen(state: AppState, list: LazyListState, open: (Chapter) -> Unit) {
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { printing = true }) { Text("Print book") }
+                    Button(onClick = { printing = true }) { Text("Book PDF") }
                     OutlinedButton(onClick = { newChapter = true }) {
                         Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text(" Chapter")
                     }
@@ -199,7 +199,7 @@ fun NotebookScreen(
                     overflow = TextOverflow.Ellipsis)
                 Text("${ch.stamps.size} of ${ch.words.size} collected", fontSize = 12.sp, color = Soft)
             }
-            TextButton({ printing = true }) { Text("Print") }
+            TextButton({ printing = true }) { Text("PDF") }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
@@ -324,7 +324,8 @@ fun PrintDialog(state: AppState, only: Chapter?, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val name = only?.name ?: state.book.title
-    fun go(share: Boolean) {
+    // 0 = save PDF, 1 = share PDF, 2 = print
+    fun go(action: Int) {
         busy = true
         scope.launch {
             val pdf = try {
@@ -332,26 +333,40 @@ fun PrintDialog(state: AppState, only: Chapter?, dismiss: () -> Unit) {
             } catch (e: Exception) {
                 Toast.makeText(ctx, "Couldn't make the book: ${e.message}", Toast.LENGTH_LONG).show(); null
             }
+            if (pdf != null) when (action) {
+                0 -> {
+                    val uri = try {
+                        withContext(Dispatchers.IO) { PrintBook.saveToDownloads(ctx, pdf, name) }
+                    } catch (_: Exception) { null }
+                    if (uri != null) {
+                        Toast.makeText(ctx, "Saved to Downloads/Stamp", Toast.LENGTH_LONG).show()
+                        PrintBook.open(ctx, uri)
+                    } else PrintBook.share(ctx, pdf)   // very old Android: let the user pick where
+                }
+                1 -> PrintBook.share(ctx, pdf)
+                else -> PrintBook.print(ctx, pdf, name)
+            }
             busy = false
             dismiss()
-            if (pdf != null) {
-                if (share) PrintBook.share(ctx, pdf) else PrintBook.print(ctx, pdf, name)
-            }
         }
     }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(if (only != null) "Print this chapter" else "Print the book") },
+        title = { Text(if (only != null) "This chapter as a book" else "Your stamp book") },
         text = {
             if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(22.dp)); Text("   Making the pages…")
-            } else Text(
-                "A4 pages, 12 stamps a page at real size (45 × 50 mm), with a cover. " +
-                    "Empty frames print dotted so you can still glue real stamps in. " +
-                    "Print double-sided and bind it like a notebook."
-            )
+            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "A4 PDF with a cover, 12 stamps a page at real size (45 × 50 mm). " +
+                        "Empty frames stay dotted so you can still glue real stamps in."
+                )
+                Button({ go(0) }, Modifier.fillMaxWidth()) { Text("Save PDF") }
+                OutlinedButton({ go(1) }, Modifier.fillMaxWidth()) { Text("Share PDF") }
+                OutlinedButton({ go(2) }, Modifier.fillMaxWidth()) { Text("Print") }
+            }
         },
-        confirmButton = { if (!busy) TextButton({ go(false) }) { Text("Print") } },
-        dismissButton = { if (!busy) TextButton({ go(true) }) { Text("Share PDF") } },
+        confirmButton = {},
+        dismissButton = { if (!busy) TextButton(dismiss) { Text("Close") } },
     )
 }
