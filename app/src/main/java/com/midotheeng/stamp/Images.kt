@@ -27,22 +27,29 @@ const val OUT_W = 900
 const val OUT_H = 1000
 
 object Perf {
-    /** Stamp outline: a rectangle with round perforation bites along every edge. */
+    /**
+     * Stamp outline like the cutter in the reel: a rectangle with square notches
+     * along every edge and solid square corners — all right angles, no curves.
+     */
     fun path(left: Float, top: Float, w: Float, h: Float): Path {
         val p = Path().apply { addRect(left, top, left + w, top + h, Path.Direction.CW) }
         val holes = Path()
-        val nx = 14
-        val ny = max(2, (nx * h / w).roundToInt())
-        val r = w / nx * 0.36f
-        for (i in 0..nx) {
-            val x = left + w * i / nx
-            holes.addCircle(x, top, r, Path.Direction.CW)
-            holes.addCircle(x, top + h, r, Path.Direction.CW)
+        val nx = 13
+        val step = w / nx
+        val ny = max(3, (h / step).roundToInt())
+        val stepY = h / ny
+        val notch = step * 0.5f      // notch width
+        val depth = step * 0.42f     // how far it cuts in
+        // notches sit between the teeth, so the corners stay as full square tabs
+        for (i in 1 until nx) {
+            val x = left + step * i
+            holes.addRect(x - notch / 2, top - 1f, x + notch / 2, top + depth, Path.Direction.CW)
+            holes.addRect(x - notch / 2, top + h - depth, x + notch / 2, top + h + 1f, Path.Direction.CW)
         }
         for (j in 1 until ny) {
-            val y = top + h * j / ny
-            holes.addCircle(left, y, r, Path.Direction.CW)
-            holes.addCircle(left + w, y, r, Path.Direction.CW)
+            val y = top + stepY * j
+            holes.addRect(left - 1f, y - notch / 2, left + depth, y + notch / 2, Path.Direction.CW)
+            holes.addRect(left + w - depth, y - notch / 2, left + w + 1f, y + notch / 2, Path.Direction.CW)
         }
         p.op(holes, Path.Op.DIFFERENCE)
         return p
