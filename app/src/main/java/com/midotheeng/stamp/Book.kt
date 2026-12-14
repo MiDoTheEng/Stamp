@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -67,7 +68,9 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-const val PER_PAGE = 6          // 2 x 3 stamps on every paper page
+const val PER_PAGE = 12         // 3 x 4 stamps on every paper page, like the printed book
+private const val COLS = 3
+private const val ROWS = 4
 private val PaperPage = Color(0xFFFBF8F1)
 private val Board = Color(0xFF6B5A8E)   // the hard cover peeking out around the pages
 
@@ -97,6 +100,7 @@ fun BookScreen(
     var editWord by remember { mutableStateOf<Int?>(null) }
     var printing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<Int?>(null) }   // long-pressed stamp waiting for its new place
+    var viewing by remember { mutableStateOf<Int?>(null) }  // stamp opened full screen
     val rev = state.rev
 
     val curl = remember(ch.id) { CurlState(spreadState) }
@@ -174,6 +178,10 @@ fun BookScreen(
             title = { Text("#${first + slot} · ${ch.words[slot]}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (has) Button(
+                        { chosen = null; viewing = slot }, Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Ink),
+                    ) { Text("Open") }
                     Button({ chosen = null; camera(slot) }, Modifier.fillMaxWidth()) {
                         Text(if (has) "Retake with camera" else "Take a photo")
                     }
@@ -200,6 +208,64 @@ fun BookScreen(
         }
     }
     if (printing) PrintDialog(state, ch) { printing = false }
+    viewing?.let { slot ->
+        StampViewer(
+            file = Store.stampFile(LocalContext.current, ch.id, slot),
+            version = ch.stamps[slot] ?: 0L,
+            title = "#${first + slot} · ${ch.words[slot]}",
+        ) { viewing = null }
+    }
+}
+
+/** Full-screen look at one stamp, at full resolution. Pinch to zoom, tap to close. */
+@Composable
+private fun StampViewer(file: java.io.File, version: Long, title: String, close: () -> Unit) {
+    val img by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file.path, version) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Images.decodeFile(file, 1)?.asImageBitmap()
+        }
+    }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xF2141018))
+                .pointerInput(Unit) {
+                    androidx.compose.foundation.gestures.detectTransformGestures { _, p, z, _ ->
+                        zoom = (zoom * z).coerceIn(1f, 5f)
+                        pan = if (zoom == 1f) androidx.compose.ui.geometry.Offset.Zero else pan + p
+                    }
+                }
+                .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { close() } },
+            contentAlignment = Alignment.Center,
+        ) {
+            img?.let {
+                androidx.compose.foundation.Image(
+                    it, title,
+                    Modifier
+                        .fillMaxWidth(0.88f)
+                        .graphicsLayer {
+                            scaleX = zoom; scaleY = zoom
+                            translationX = pan.x; translationY = pan.y
+                        },
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                )
+            }
+            Text(
+                title, color = Color.White, fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+            )
+            Text(
+                "Pinch to zoom · tap to close", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -236,15 +302,15 @@ private fun PaperPage(
                 val start = idx * PER_PAGE
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp)) {
                     val gap = 8.dp
-                    val rowH = maxHeight / 3
+                    val rowH = maxHeight / ROWS
                     // room for the number above and the word below, whatever the phone's font size
-                    val labels = with(LocalDensity.current) { (11.sp.toDp() + 9.sp.toDp()) * 1.45f + 6.dp }
-                    val fw = min((maxWidth - gap) / 2, (rowH - labels) * ASPECT)
+                    val labels = with(LocalDensity.current) { (10.sp.toDp() + 8.sp.toDp()) * 1.45f + 5.dp }
+                    val fw = min((maxWidth - gap * (COLS - 1)) / COLS, (rowH - labels) * ASPECT)
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-                        for (r in 0 until 3) {
+                        for (r in 0 until ROWS) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                for (c in 0 until 2) {
-                                    val slot = start + r * 2 + c
+                                for (c in 0 until COLS) {
+                                    val slot = start + r * COLS + c
                                     if (slot < ch.words.size) MiniSlot(
                                         fw = fw,
                                         number = first + slot,
@@ -291,12 +357,12 @@ private fun MiniSlot(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .then(if (selected) Modifier.border(2.dp, Lilac, RoundedCornerShape(3.dp)) else Modifier)
     ) {
-        Text(number.toString(), color = Ink, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(),
+        Text(number.toString(), color = Ink, fontSize = 10.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.End)
         Box(Modifier.size(fw, fw / ASPECT)) {
             if (file != null) StampImage(file, version) else EmptyFrame(Modifier.fillMaxSize(), stepDp = 4.5f)
         }
-        Text(word, color = Soft, fontSize = 9.sp, fontStyle = FontStyle.Italic, maxLines = 1,
+        Text(word, color = Soft, fontSize = 8.sp, fontStyle = FontStyle.Italic, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
     }
 }
