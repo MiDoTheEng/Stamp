@@ -34,12 +34,12 @@ object Perf {
     fun path(left: Float, top: Float, w: Float, h: Float): Path {
         val p = Path().apply { addRect(left, top, left + w, top + h, Path.Direction.CW) }
         val holes = Path()
-        val nx = 13
+        val nx = 11
         val step = w / nx
         val ny = max(3, (h / step).roundToInt())
         val stepY = h / ny
         val notch = step * 0.5f      // notch width
-        val depth = step * 0.42f     // how far it cuts in
+        val depth = step * 0.6f     // how far it cuts in
         // notches sit between the teeth, so the corners stay as full square tabs
         for (i in 1 until nx) {
             val x = left + step * i
