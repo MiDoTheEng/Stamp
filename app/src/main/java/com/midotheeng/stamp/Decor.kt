@@ -30,7 +30,7 @@ private val Cities = listOf(
     "ABU DHABI", "CAIRO", "DUBAI", "LUXOR", "ASWAN", "ALEXANDRIA", "MUSCAT", "ISTANBUL",
     "PARIS", "LISBON", "KYOTO", "MARRAKECH", "PETRA", "SIWA", "ATHENS", "ZANZIBAR", "ROME", "BALI",
 )
-private val Words = listOf("ARRIVAL", "ENTRY", "DEPARTURE", "ADMITTED", "TRANSIT", "VISA")
+private val VisaWords = listOf("ARRIVAL", "ENTRY", "DEPARTURE", "ADMITTED", "TRANSIT", "VISA")
 private val Inks = listOf(
     Color(0xFF34478F), Color(0xFFA0303C), Color(0xFF2E6E50), Color(0xFF6A4A92), Color(0xFF8E5A26),
 )
@@ -58,7 +58,7 @@ fun PassportBackground(idx: Int) {
                     angle = rnd.nextFloat() * 44f - 22f,
                     ink = ink,
                     city = Cities[rnd.nextInt(Cities.size)],
-                    word = Words[rnd.nextInt(Words.size)],
+                    word = VisaWords[rnd.nextInt(VisaWords.size)],
                     date = "${rnd.nextInt(1, 29)} ${Months[rnd.nextInt(12)]} 2026",
                 )
             }
