@@ -99,24 +99,10 @@ fun BookScreen(
     var moving by remember { mutableStateOf<Int?>(null) }   // long-pressed stamp waiting for its new place
     val rev = state.rev
 
-    // Page turning: dir = 1 forward, -1 back; progress 0..1 is how far the sheet has turned.
-    val progress = remember { Animatable(0f) }
-    var dir by remember { mutableIntStateOf(0) }
+    val curl = remember(ch.id) { CurlState(spreadState) }
+    curl.pages = spreads
     val scope = rememberCoroutineScope()
-
-    fun turn(d: Int) {
-        if (dir != 0) return
-        if (d == 1 && spread >= spreads - 1) return
-        if (d == -1 && spread <= 0) return
-        dir = d
-        scope.launch {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(520))
-            spreadState.intValue += d
-            dir = 0
-            progress.snapTo(0f)
-        }
-    }
+    fun turn(d: Int) { scope.launch { curl.turn(d) } }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,8 +133,6 @@ fun BookScreen(
             val bookW = min(maxWidth, maxHeight / 1.42f)
             val pageW = bookW
             val pageH = min(maxHeight, bookW * 1.42f)
-            var drag by remember { mutableFloatStateOf(0f) }
-            val dragSpan = with(androidx.compose.ui.platform.LocalDensity.current) { pageW.toPx() * 0.9f }
 
             Box(
                 Modifier
@@ -157,38 +141,8 @@ fun BookScreen(
                     .shadow(8.dp, RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
                     .background(Board, RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
                     .padding(start = 7.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                    .pointerInput(spread, spreads) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { drag = 0f },
-                            onHorizontalDrag = { change, dx ->
-                                drag += dx
-                                if (dir == 0) {
-                                    if (drag < -10f && spread < spreads - 1) dir = 1
-                                    else if (drag > 10f && spread > 0) dir = -1
-                                }
-                                if (dir != 0) {
-                                    change.consume()
-                                    val p = (abs(drag) / dragSpan).coerceIn(0f, 1f)
-                                    scope.launch { progress.snapTo(p) }
-                                }
-                            },
-                            onDragEnd = {
-                                if (dir != 0) scope.launch {
-                                    if (progress.value > 0.25f) {
-                                        progress.animateTo(1f, tween(260))
-                                        spreadState.intValue += dir
-                                    } else progress.animateTo(0f, tween(200))
-                                    dir = 0
-                                    progress.snapTo(0f)
-                                }
-                            },
-                            onDragCancel = {
-                                if (dir != 0) scope.launch { progress.animateTo(0f); dir = 0 }
-                            },
-                        )
-                    }
             ) {
-                val page: @Composable (Int) -> Unit = { idx ->
+                CurlBook(curl, Modifier.fillMaxSize()) { idx ->
                     PaperPage(
                         state, ch, idx, false, pages, first, rev, moving,
                         onSlot = { slot ->
@@ -197,29 +151,6 @@ fun BookScreen(
                         },
                         onLongSlot = { slot -> if (ch.stamps.containsKey(slot)) moving = slot },
                     )
-                }
-                val p = progress.value
-                // underneath: the page you will land on (forward) or the current one (back)
-                Box(Modifier.fillMaxSize()) { page(if (dir == 1) spread + 1 else spread) }
-                // the sheet turning over on the spine at the left edge
-                val sheet = when (dir) { 1 -> spread; -1 -> spread - 1; else -> -1 }
-                val angle = if (dir == 1) 92f * p else 92f * (1 - p)
-                if (sheet >= 0 && angle < 90f) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                cameraDistance = 16f * density
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                rotationY = -angle
-                            }
-                    ) {
-                        page(sheet)
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(Color.Black.copy(alpha = angle / 90f * 0.25f))
-                        )
-                    }
                 }
             }
         }
