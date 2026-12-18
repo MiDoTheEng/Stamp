@@ -133,12 +133,17 @@ object Images {
 
 /** Small cached previews for the notebook grid (225 x 250 px). */
 object Thumbs {
-    val cache = LruCache<String, ImageBitmap>(80)
+    // sized in bytes (1/6 of the app's memory) so a whole chapter stays ready and pages never pop in
+    val cache = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+
+    fun key(f: File, version: Long) = "${f.path}#$version"
 
     fun get(f: File, version: Long): ImageBitmap? {
-        val key = "${f.path}#$version"
+        val key = key(f, version)
         cache.get(key)?.let { return it }
-        val b = Images.decodeFile(f, 4) ?: return null
+        val b = Images.decodeFile(f, 2) ?: return null   // 450 x 500: sharp on the tablet too
         return b.asImageBitmap().also { cache.put(key, it) }
     }
 }

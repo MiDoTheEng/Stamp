@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -112,6 +113,18 @@ fun BookScreen(
     val rev = state.rev
 
     val curl = remember(ch.id) { CurlState(spreadState) }
+    // warm up the pictures of this page and the ones either side, so turning never pops in
+    val ctxPre = LocalContext.current
+    LaunchedEffect(spread, rev) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (pg in listOf(spread, spread + 1, spread - 1)) {
+                if (pg < 0) continue
+                for (slot in pg * PER_PAGE until minOf((pg + 1) * PER_PAGE, ch.words.size)) {
+                    if (ch.stamps.containsKey(slot)) Thumbs.get(Store.stampFile(ctxPre, ch, slot), ch.version(slot))
+                }
+            }
+        }
+    }
     curl.pages = spreads
     val scope = rememberCoroutineScope()
     fun turn(d: Int) { scope.launch { curl.turn(d) } }

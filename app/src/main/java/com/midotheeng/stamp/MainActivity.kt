@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -124,86 +129,94 @@ fun App(state: AppState, sync: Sync) {
     }
 
     val dark = screen is Screen.Camera || screen is Screen.Crop
+    val bg by androidx.compose.animation.animateColorAsState(if (dark) Color.Black else Paper, tween(170), label = "bg")
     Box(
         Modifier
             .fillMaxSize()
-            .background(if (dark) Color.Black else Paper)
+            .background(bg)
             .systemBarsPadding()
     ) {
-        when (val s = screen) {
-            Screen.Home -> HomeScreen(
-                state, sync, homeList,
-                open = { screen = Screen.Notebook(it.id) },
-                quickCamera = { ch -> openCamera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = true) },
-                quickGallery = { ch -> quickGallery(ch.id, fromHome = true) },
-            )
-
-            is Screen.Notebook -> {
-                val ch = state.chapter(s.chapterId)
-                if (ch == null) {
-                    LaunchedEffect(Unit) { screen = Screen.Home }
-                } else {
-                    BackHandler { screen = Screen.Home }
-                    BookScreen(
-                        state, ch,
-                        spreadState = spreads.getOrPut(ch.id) { mutableIntStateOf(0) },
-                        back = { screen = Screen.Home },
-                        camera = { openCamera(ch.id, it) },
-                        gallery = { openGallery(ch.id, it) },
-                    )
-                }
-            }
-
-            is Screen.Camera -> {
-                val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
-                BackHandler { screen = exit }
-                CameraScreen(
-                    label = label(s.chapterId, s.slot),
-                    onCaptured = { f ->
-                        screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f), rapid = s.rapid,
-                            fromCamera = true, fromHome = s.fromHome)
-                    },
-                    onGallery = { openGallery(s.chapterId, s.slot) },
-                    onBack = { screen = exit },
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(120)) },
+            contentKey = { it::class.simpleName + ((it as? Screen.Notebook)?.chapterId ?: "") },
+            label = "screen",
+        ) { shown ->
+            when (val s = shown) {
+                Screen.Home -> HomeScreen(
+                    state, sync, homeList,
+                    open = { screen = Screen.Notebook(it.id) },
+                    quickCamera = { ch -> openCamera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = true) },
+                    quickGallery = { ch -> quickGallery(ch.id, fromHome = true) },
                 )
-            }
 
-            is Screen.Crop -> {
-                val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
-                BackHandler { screen = exit }
-                val nextLabel = when {
-                    s.queue.isNotEmpty() -> "Cut & next (${s.queue.size} left)"
-                    s.rapid && s.fromCamera -> "Cut & next photo"
-                    else -> null
+                is Screen.Notebook -> {
+                    val ch = state.chapter(s.chapterId)
+                    if (ch == null) {
+                        LaunchedEffect(Unit) { screen = Screen.Home }
+                    } else {
+                        BackHandler { screen = Screen.Home }
+                        BookScreen(
+                            state, ch,
+                            spreadState = spreads.getOrPut(ch.id) { mutableIntStateOf(0) },
+                            back = { screen = Screen.Home },
+                            camera = { openCamera(ch.id, it) },
+                            gallery = { openGallery(ch.id, it) },
+                        )
+                    }
                 }
-                key(s) {
-                    CropScreen(
-                        source = s.source,
+
+                is Screen.Camera -> {
+                    val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
+                    BackHandler { screen = exit }
+                    CameraScreen(
                         label = label(s.chapterId, s.slot),
-                        nextLabel = nextLabel,
-                        onSaved = { bmp, frame, scale, tx, ty ->
-                            val ch = state.chapter(s.chapterId)
-                            if (ch != null) {
-                                val id = Store.newId()
-                                Images.cutStamp(bmp, frame, scale, tx, ty, Store.blob(ctx, id))
-                                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main) {
-                                    state.stampSaved(ch, s.slot, id)
-                                }
-                            }
+                        onCaptured = { f ->
+                            screen = Screen.Crop(s.chapterId, s.slot, Uri.fromFile(f), rapid = s.rapid,
+                                fromCamera = true, fromHome = s.fromHome)
                         },
-                        onDone = { next ->
-                            val ch = state.chapter(s.chapterId)
-                            screen = when {
-                                ch == null || !next -> exit
-                                s.queue.isNotEmpty() -> Screen.Crop(
-                                    ch.id, state.nextEmpty(ch), s.queue.first(), rapid = true, queue = s.queue.drop(1),
-                                    fromHome = s.fromHome,
-                                )
-                                else -> Screen.Camera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = s.fromHome)
-                            }
-                        },
+                        onGallery = { openGallery(s.chapterId, s.slot) },
                         onBack = { screen = exit },
                     )
+                }
+
+                is Screen.Crop -> {
+                    val exit = if (s.fromHome) Screen.Home else Screen.Notebook(s.chapterId)
+                    BackHandler { screen = exit }
+                    val nextLabel = when {
+                        s.queue.isNotEmpty() -> "Cut & next (${s.queue.size} left)"
+                        s.rapid && s.fromCamera -> "Cut & next photo"
+                        else -> null
+                    }
+                    key(s) {
+                        CropScreen(
+                            source = s.source,
+                            label = label(s.chapterId, s.slot),
+                            nextLabel = nextLabel,
+                            onSaved = { bmp, frame, scale, tx, ty ->
+                                val ch = state.chapter(s.chapterId)
+                                if (ch != null) {
+                                    val id = Store.newId()
+                                    Images.cutStamp(bmp, frame, scale, tx, ty, Store.blob(ctx, id))
+                                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main) {
+                                        state.stampSaved(ch, s.slot, id)
+                                    }
+                                }
+                            },
+                            onDone = { next ->
+                                val ch = state.chapter(s.chapterId)
+                                screen = when {
+                                    ch == null || !next -> exit
+                                    s.queue.isNotEmpty() -> Screen.Crop(
+                                        ch.id, state.nextEmpty(ch), s.queue.first(), rapid = true, queue = s.queue.drop(1),
+                                        fromHome = s.fromHome,
+                                    )
+                                    else -> Screen.Camera(ch.id, state.nextEmpty(ch), rapid = true, fromHome = s.fromHome)
+                                }
+                            },
+                            onBack = { screen = exit },
+                        )
+                    }
                 }
             }
         }

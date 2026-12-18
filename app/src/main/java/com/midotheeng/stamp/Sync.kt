@@ -92,8 +92,7 @@ class Sync(private val ctx: Context, private val state: AppState) {
     suspend fun syncNow() {
         if (!configured) return
         mutex.withLock {
-            busy = true
-            status = "Syncing…"
+            busy = true   // the spinner shows it; the text stays put so nothing jumps
             try {
                 var tries = 0
                 while (!once()) {
@@ -101,6 +100,7 @@ class Sync(private val ctx: Context, private val state: AppState) {
                 }
                 lastSync = System.currentTimeMillis()
                 status = "Synced ${time(lastSync)}"
+                // (status only changes text when something real happened or the minute changed)
                 ok = true
             } catch (e: Exception) {
                 status = "Sync failed: ${e.message ?: "no connection"}"
@@ -148,12 +148,11 @@ class Sync(private val ctx: Context, private val state: AppState) {
                 tmp.writeBytes(bytes)
                 tmp.renameTo(f)
             }
-            state.refresh()
         }
+        if (down.isNotEmpty()) state.refresh()
 
         // 4. write the merged book back if the cloud copy differs
         if (remoteText == null || Store.toJson(Store.fromJson(JSONObject(remoteText))).toString() != mergedText) {
-            status = "Saving…"
             val code = withContext(Dispatchers.IO) {
                 put("book.json", mergedText.toByteArray(), sha, "Update book")
             }

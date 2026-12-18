@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -116,8 +118,10 @@ fun HomeScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (sync.busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
-                    else Text("☁", fontSize = 13.sp, color = if (sync.ok) Lilac else Leaf)
+                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        if (sync.busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                        else Text("☁", fontSize = 13.sp, color = if (sync.ok) Lilac else Leaf)
+                    }
                     Text(
                         "  " + if (sync.configured) sync.status else "Set up sync between your devices",
                         fontSize = 13.sp, color = Ink,
@@ -306,10 +310,28 @@ private fun ChapterCard(
 
 @Composable
 fun StampImage(file: File, version: Long) {
-    val img by produceState<ImageBitmap?>(Thumbs.cache.get("${file.path}#$version"), file.path, version, file.exists()) {
-        value = withContext(Dispatchers.IO) { Thumbs.get(file, version) }
+    val key = Thumbs.key(file, version)
+    // keep showing the last picture until the new one is ready, so nothing blinks
+    var img by remember { mutableStateOf(Thumbs.cache.get(key)) }
+    var shownKey by remember { mutableStateOf(if (img != null) key else "") }
+    val alpha = remember { androidx.compose.animation.core.Animatable(if (img != null) 1f else 0f) }
+    val exists = file.exists()
+    LaunchedEffect(key, exists) {
+        if (shownKey == key && img != null) return@LaunchedEffect
+        val b = Thumbs.cache.get(key) ?: withContext(Dispatchers.IO) { Thumbs.get(file, version) }
+        if (b != null) {
+            img = b
+            shownKey = key
+            if (alpha.value < 1f) alpha.animateTo(1f, androidx.compose.animation.core.tween(180))
+        }
     }
-    img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+    img?.let {
+        Image(
+            it, null,
+            Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
+            contentScale = ContentScale.FillBounds,
+        )
+    }
 }
 
 /** The dotted outline like the paper notebook. */
